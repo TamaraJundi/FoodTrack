@@ -197,6 +197,32 @@
   .ing-btn:active{transform:scale(.985);}
   .ing-btn:disabled{opacity:.55;cursor:not-allowed;}
 
+  /* MODE TOGGLE (food vs meal) */
+  .mode-toggle{display:flex;gap:5px;background:var(--surface-2);border:1px solid var(--border);border-radius:12px;padding:4px;margin-bottom:14px;}
+  .mode-btn{flex:1;font-family:var(--font);font-size:12px;font-weight:600;padding:9px;border:none;border-radius:9px;background:transparent;color:var(--muted);cursor:pointer;transition:.15s;}
+  .mode-btn.active{background:var(--acc);color:#04121e;}
+
+  /* MEAL DETAIL (when logging a meal) */
+  .meal-ing-list{display:flex;flex-direction:column;gap:8px;}
+  .meal-ing-row{display:grid;grid-template-columns:1fr 74px 42px;gap:8px;align-items:center;}
+  .meal-ing-name{font-size:12.5px;font-weight:600;color:var(--text);}
+  .meal-ing-sub{font-size:10px;color:var(--muted);margin-top:2px;font-variant-numeric:tabular-nums;}
+  .meal-ing-amt{font-family:var(--head);font-size:15px;font-weight:600;padding:8px;border:1.5px solid var(--border);border-radius:8px;background:var(--surface-2);color:var(--text);text-align:center;width:100%;}
+  .meal-ing-amt:focus{outline:none;border-color:var(--acc);}
+  .meal-ing-unit{font-size:11px;color:var(--muted);text-align:center;}
+  .meal-total{display:flex;justify-content:space-between;align-items:center;gap:10px;margin-top:12px;padding:11px 12px;background:var(--surface-2);border-radius:9px;border:1px solid var(--border);}
+  .meal-total .mt-cal{font-family:var(--head);font-size:16px;font-weight:700;color:var(--cal);font-variant-numeric:tabular-nums;}
+  .meal-total .mt-macros{font-size:10px;color:var(--muted);text-align:right;font-variant-numeric:tabular-nums;}
+
+  /* MEAL BUILDER (Add Meal) */
+  .meal-build-row{display:grid;grid-template-columns:1fr 56px 30px 30px;gap:6px;align-items:center;margin-bottom:8px;}
+  .meal-build-row .meal-ing-amt{font-size:14px;padding:8px 6px;}
+  .meal-build-row .meal-ing-unit{font-size:10px;}
+  .row-x{width:30px;height:30px;border:1.5px solid var(--border);border-radius:8px;background:transparent;color:var(--muted);cursor:pointer;font-size:12px;line-height:1;}
+  .row-x:hover{border-color:var(--fat);color:var(--fat);}
+  .add-ing-row-btn{width:100%;padding:9px;font-family:var(--font);font-size:11px;font-weight:600;border:1.5px dashed var(--border);border-radius:9px;background:transparent;color:var(--muted);cursor:pointer;margin-bottom:12px;transition:.15s;}
+  .add-ing-row-btn:hover{border-color:var(--acc);color:var(--acc);}
+
   @media (max-width:500px){
     .header{padding:22px 14px 0;}
     .content{padding:0 14px;}
@@ -260,6 +286,11 @@
         <button class="meal-chip" onclick="selectMeal(this,'Pre-Workout')">Pre-Workout</button>
         <button class="meal-chip" onclick="selectMeal(this,'Snack')">Snack</button>
       </div>
+      <div class="mode-toggle">
+        <button class="mode-btn active" data-mode="food" onclick="setMode('food')">Single food</button>
+        <button class="mode-btn" data-mode="meal" onclick="setMode('meal')">Meal</button>
+      </div>
+      <div id="food-mode">
       <div class="search-row">
         <input type="text" class="search-input" id="food-search" placeholder="Type to search food…" oninput="liveSearch(this.value)">
       </div>
@@ -300,6 +331,16 @@
       </div>
       <button class="add-btn" id="add-btn" onclick="addFood()">Add to Log</button>
       <div class="status-msg" id="add-status"></div>
+      </div><!-- /food-mode -->
+      <div id="meal-mode" hidden>
+        <div class="search-row">
+          <input type="text" class="search-input" id="meal-search" placeholder="Search your saved meals…" oninput="mealSearch(this.value)">
+        </div>
+        <div class="search-results" id="meal-results"></div>
+        <div class="food-entry" id="meal-detail"></div>
+        <button class="add-btn" id="log-meal-btn" onclick="logMeal()" style="display:none;">Log Meal</button>
+        <div class="status-msg" id="meal-status"></div>
+      </div>
     </div>
   </div>
 
@@ -336,6 +377,17 @@
     </div>
   </div>
 
+  <div class="ing-section" style="margin-top:16px;">
+    <div class="ing-header"><h3>Add Meal</h3></div>
+    <div class="ing-body">
+      <div class="ing-field full" style="margin-bottom:12px;"><label>Meal name</label><input type="text" class="ing-input" id="meal-name" placeholder="e.g. eggs breakfast"></div>
+      <div id="meal-builder-rows"></div>
+      <button class="add-ing-row-btn" onclick="addMealRow()">+ add ingredient</button>
+      <button class="ing-btn" id="meal-save-btn" onclick="saveMeal()">Save Meal</button>
+      <div class="status-msg" id="meal-save-status"></div>
+    </div>
+  </div>
+
 </div>
 
 <script>
@@ -349,6 +401,8 @@ let ingredients = [];
 let currentDate = "";
 let allTargets = [];
 let currentTargets = { maintenance: null, goal: null };
+let meals = [];
+let mealToLog = null;
 
 // ── INIT ──────────────────────────────────────────────────────────────────────
 document.addEventListener("DOMContentLoaded", () => {
@@ -358,6 +412,7 @@ document.addEventListener("DOMContentLoaded", () => {
   loadIngredients();
   loadTargets();
   loadFoodLog();
+  loadMeals();
 });
 
 // ── HELPERS ───────────────────────────────────────────────────────────────────
@@ -463,6 +518,7 @@ async function loadIngredients() {
     const json = await res.json();
     ingredients = json.ingredients || [];
   } catch(e) { ingredients = []; }
+  seedMealBuilder();
 }
 
 // ── LIVE SEARCH ───────────────────────────────────────────────────────────────
@@ -689,6 +745,156 @@ async function addIngredient() {
     setTimeout(() => { statusEl.textContent = ""; }, 3000);
   } catch(err) { statusEl.textContent = "Error. Try again."; statusEl.className = "status-msg error"; }
   btn.disabled = false; btn.textContent = "Add Ingredient";
+}
+
+// ── MEALS ─────────────────────────────────────────────────────────────────────
+function perToUnit(per){ per = String(per||"100g").toLowerCase(); if (per.includes("ml")) return "ml"; if (per === "serving") return "serving"; return "g"; }
+function findIng(name){ const n = String(name).toLowerCase().trim(); return ingredients.find(i => i.name.toLowerCase().trim() === n); }
+function macrosFor(ing, amt){
+  const per = String(ing.per||"100g").toLowerCase();
+  const ratio = per === "serving" ? amt : amt/100;
+  return {
+    calories: Math.round((+ing.calories||0)*ratio),
+    protein: +((+ing.protein||0)*ratio).toFixed(1),
+    carbs:   +((+ing.carbs||0)*ratio).toFixed(1),
+    fat:     +((+ing.fat||0)*ratio).toFixed(1),
+    fiber:   +((+ing.fiber||0)*ratio).toFixed(1)
+  };
+}
+function mealKcal(m){ let c = 0; m.ingredients.forEach(x => { const ing = findIng(x.ingredient); if (ing) c += macrosFor(ing, +x.amount||0).calories; }); return Math.round(c); }
+
+async function loadMeals(){
+  try { const res = await fetch(`${SCRIPT_URL}?action=getMeals`); const json = await res.json(); meals = json.meals || []; }
+  catch(e) { meals = []; }
+}
+
+// mode toggle
+function setMode(mode){
+  document.querySelectorAll(".mode-btn").forEach(b => b.classList.toggle("active", b.dataset.mode === mode));
+  document.getElementById("food-mode").hidden = mode !== "food";
+  document.getElementById("meal-mode").hidden = mode !== "meal";
+}
+
+// ── LOG A MEAL ────────────────────────────────────────────────────────────────
+function mealSearch(query){
+  const container = document.getElementById("meal-results");
+  if (!query || !query.length) { container.style.display = "none"; return; }
+  const q = query.toLowerCase();
+  const matches = meals.filter(m => m.name.toLowerCase().includes(q)).slice(0, 10);
+  container.style.display = "block";
+  if (!matches.length) { container.innerHTML = `<div class="search-result-item"><div><div class="result-name">No saved meal matches "${query}"</div><div class="result-brand">Build one in "Add Meal" below</div></div></div>`; return; }
+  container.innerHTML = matches.map(m => { const n = m.ingredients.length; return `<div class="search-result-item" onclick="selectMealToLog('${m.name.replace(/'/g,"\\'")}')"><div><div class="result-name">${m.name}</div><div class="result-brand">${n} ingredient${n!==1?"s":""}</div></div><div class="result-macros">${mealKcal(m)} kcal</div></div>`; }).join("");
+}
+function selectMealToLog(name){
+  const meal = meals.find(m => m.name === name) || meals.find(m => m.name.toLowerCase() === String(name).toLowerCase());
+  if (!meal) return;
+  mealToLog = JSON.parse(JSON.stringify(meal));
+  document.getElementById("meal-results").style.display = "none";
+  document.getElementById("meal-search").value = "";
+  renderMealDetail();
+  document.getElementById("log-meal-btn").style.display = "block";
+}
+function renderMealDetail(){
+  const d = document.getElementById("meal-detail");
+  if (!mealToLog) { d.classList.remove("visible"); d.innerHTML = ""; return; }
+  let html = `<div class="selected-food-name"><span>${mealToLog.name}</span><button class="clear-food" onclick="clearMealToLog()">✕ clear</button></div><div class="meal-ing-list">`;
+  mealToLog.ingredients.forEach((x, i) => {
+    const ing = findIng(x.ingredient);
+    const unit = x.unit || (ing ? perToUnit(ing.per) : "");
+    html += `<div class="meal-ing-row"><div><div class="meal-ing-name">${x.ingredient}${!ing?' <span style="color:var(--fat)">(not in library)</span>':''}</div><div class="meal-ing-sub" id="mi-sub-${i}"></div></div>`+
+            `<input type="number" class="meal-ing-amt" data-i="${i}" value="${x.amount}" min="0" step="0.1" inputmode="decimal" oninput="recalcMeal()">`+
+            `<span class="meal-ing-unit">${unit}</span></div>`;
+  });
+  html += `</div><div class="meal-total"><span class="mt-cal" id="meal-total-cal">0 kcal</span><span class="mt-macros" id="meal-total-macros"></span></div>`;
+  d.innerHTML = html; d.classList.add("visible");
+  recalcMeal();
+}
+function recalcMeal(){
+  if (!mealToLog) return;
+  const tot = {calories:0,protein:0,carbs:0,fat:0,fiber:0};
+  document.querySelectorAll("#meal-detail .meal-ing-amt").forEach(inp => {
+    const i = +inp.dataset.i; const x = mealToLog.ingredients[i]; x.amount = parseFloat(inp.value)||0;
+    const ing = findIng(x.ingredient); const sub = document.getElementById("mi-sub-"+i);
+    if (ing) { const m = macrosFor(ing, x.amount); tot.calories+=m.calories; tot.protein+=m.protein; tot.carbs+=m.carbs; tot.fat+=m.fat; tot.fiber+=m.fiber; if (sub) sub.textContent = `${m.calories} kcal · ${m.protein}g P`; }
+    else if (sub) sub.textContent = "—";
+  });
+  const c = document.getElementById("meal-total-cal"); if (c) c.textContent = Math.round(tot.calories)+" kcal";
+  const mm = document.getElementById("meal-total-macros"); if (mm) mm.textContent = `${tot.protein.toFixed(1)}P · ${tot.carbs.toFixed(1)}C · ${tot.fat.toFixed(1)}F · ${tot.fiber.toFixed(1)}fib`;
+}
+function clearMealToLog(){ mealToLog = null; const d = document.getElementById("meal-detail"); d.innerHTML = ""; d.classList.remove("visible"); document.getElementById("log-meal-btn").style.display = "none"; }
+async function logMeal(){
+  const status = document.getElementById("meal-status");
+  const btn = document.getElementById("log-meal-btn");
+  if (!mealToLog) { status.textContent = "Pick a meal first."; status.className = "status-msg error"; return; }
+  const rows = [];
+  mealToLog.ingredients.forEach(x => {
+    const ing = findIng(x.ingredient); const amt = parseFloat(x.amount);
+    if (!ing || !amt || amt <= 0) return;
+    const m = macrosFor(ing, amt);
+    rows.push({ date: currentDate, meal: selectedMeal, food: x.ingredient, amount: amt, unit: x.unit || perToUnit(ing.per), calories: m.calories, protein: m.protein, carbs: m.carbs, fat: m.fat, fiber: m.fiber });
+  });
+  if (!rows.length) { status.textContent = "Nothing to log — are the ingredients in your library?"; status.className = "status-msg error"; return; }
+  btn.disabled = true; btn.textContent = "Logging…"; status.textContent = "";
+  const nm = mealToLog.name;
+  try {
+    await fetch(SCRIPT_URL, { method: "POST", mode: "no-cors", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ action: "addFoods", rows }) });
+    rows.forEach(r => allFoodLog.push(r));
+    renderDayLog(); renderMacroSummary(); renderHistory();
+    clearMealToLog();
+    status.textContent = `${nm} logged — ${rows.length} item${rows.length!==1?"s":""} added to ${selectedMeal}!`; status.className = "status-msg success";
+    setTimeout(() => { status.textContent = ""; }, 3000);
+  } catch(e) { status.textContent = "Error. Try again."; status.className = "status-msg error"; }
+  btn.disabled = false; btn.textContent = "Log Meal";
+}
+
+// ── ADD / EDIT A MEAL ─────────────────────────────────────────────────────────
+function ingredientOptionsHTML(sel){
+  return '<option value="">— pick ingredient —</option>' + ingredients.map(i => `<option value="${String(i.name).replace(/"/g,"&quot;")}"${i.name===sel?" selected":""}>${i.name}</option>`).join("");
+}
+function addMealRow(name, amt){
+  const cont = document.getElementById("meal-builder-rows");
+  const row = document.createElement("div"); row.className = "meal-build-row";
+  row.innerHTML = `<select class="ing-input meal-ing-select" onchange="onMealRowChange(this)">${ingredientOptionsHTML(name||"")}</select>`+
+                  `<input type="number" class="meal-ing-amt" placeholder="amt" value="${amt!=null?amt:""}" min="0" step="0.1" inputmode="decimal">`+
+                  `<span class="meal-ing-unit"></span>`+
+                  `<button class="row-x" onclick="removeMealRow(this)">✕</button>`;
+  cont.appendChild(row);
+  if (name) onMealRowChange(row.querySelector("select"));
+}
+function removeMealRow(el){ el.closest(".meal-build-row").remove(); }
+function onMealRowChange(sel){
+  const row = sel.closest(".meal-build-row");
+  const ing = ingredients.find(i => i.name === sel.value);
+  const unitSpan = row.querySelector(".meal-ing-unit");
+  const amtInput = row.querySelector(".meal-ing-amt");
+  if (ing) { unitSpan.textContent = perToUnit(ing.per); if (!amtInput.value) amtInput.value = (String(ing.per).toLowerCase()==="serving" ? "1" : "100"); }
+  else unitSpan.textContent = "";
+}
+function seedMealBuilder(){ const c = document.getElementById("meal-builder-rows"); if (c && !c.children.length) { addMealRow(); addMealRow(); } }
+async function saveMeal(){
+  const btn = document.getElementById("meal-save-btn");
+  const status = document.getElementById("meal-save-status");
+  const name = document.getElementById("meal-name").value.trim();
+  if (!name) { status.textContent = "Please name the meal."; status.className = "status-msg error"; return; }
+  const ings = [];
+  document.querySelectorAll("#meal-builder-rows .meal-build-row").forEach(r => {
+    const ingName = r.querySelector(".meal-ing-select").value;
+    const amt = parseFloat(r.querySelector(".meal-ing-amt").value);
+    if (ingName && amt > 0) { const ing = ingredients.find(i => i.name === ingName); ings.push({ ingredient: ingName, amount: amt, unit: perToUnit(ing ? ing.per : "g") }); }
+  });
+  if (!ings.length) { status.textContent = "Add at least one ingredient with an amount."; status.className = "status-msg error"; return; }
+  btn.disabled = true; btn.textContent = "Saving…"; status.textContent = "";
+  try {
+    await fetch(SCRIPT_URL, { method: "POST", mode: "no-cors", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ action: "addMeal", name, ingredients: ings }) });
+    const idx = meals.findIndex(m => m.name.toLowerCase() === name.toLowerCase());
+    const meal = { name, ingredients: ings };
+    if (idx >= 0) meals[idx] = meal; else meals.push(meal);
+    document.getElementById("meal-name").value = "";
+    document.getElementById("meal-builder-rows").innerHTML = ""; seedMealBuilder();
+    status.textContent = `"${name}" saved!`; status.className = "status-msg success";
+    setTimeout(() => { status.textContent = ""; }, 3000);
+  } catch(e) { status.textContent = "Error. Try again."; status.className = "status-msg error"; }
+  btn.disabled = false; btn.textContent = "Save Meal";
 }
 </script>
 </body>
