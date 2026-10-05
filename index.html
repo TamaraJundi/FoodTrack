@@ -279,7 +279,7 @@
   </div>
 
   <div class="add-section">
-    <div class="add-header"><span class="dot"></span><h3>Log Food</h3><span class="ver-badge">build v3</span></div>
+    <div class="add-header"><span class="dot"></span><h3>Log Food</h3><span class="ver-badge">build v4</span></div>
     <div class="add-body">
       <div class="meal-chips">
         <button class="meal-chip active" onclick="selectMeal(this,'Breakfast')">Breakfast</button>
@@ -387,7 +387,7 @@
     </div>
   </div>
 
-  <div style="text-align:center;color:var(--faint);font-size:10px;letter-spacing:.1em;text-transform:uppercase;padding:20px 0 6px;">Accurate-macros build · v3</div>
+  <div style="text-align:center;color:var(--faint);font-size:10px;letter-spacing:.1em;text-transform:uppercase;padding:20px 0 6px;">Accurate-macros build · v4</div>
 
 </div>
 
@@ -404,16 +404,54 @@ let allTargets = [];
 let currentTargets = { maintenance: null, goal: null };
 let meals = [];
 let mealToLog = null;
+let loadFailed = { ingredients:false, targets:false, foodLog:false, meals:false };
+
+// ── RESILIENT FETCH ─────────────────────────────────────────────────────────────
+// Google Apps Script is flaky on cold start and when hit by several requests at
+// once, so retry with backoff + jitter and validate the response shape.
+function sleep(ms){ return new Promise(r => setTimeout(r, ms)); }
+async function fetchJSON(url, key){
+  let lastErr;
+  for (let attempt = 0; attempt < 5; attempt++){
+    try {
+      const res = await fetch(url, { cache: "no-store" });
+      const json = await res.json();
+      if (key && (!json || json[key] === undefined)) throw new Error("unexpected response");
+      return json;
+    } catch(e){
+      lastErr = e;
+      if (attempt < 4) await sleep(500 * Math.pow(1.7, attempt) + Math.random() * 300);
+    }
+  }
+  throw lastErr;
+}
+// Silently keep retrying anything that didn't load — no UI, it just heals itself.
+let healTimer = null;
+function scheduleHeal(){
+  const anyFail = loadFailed.ingredients || loadFailed.foodLog || loadFailed.targets || loadFailed.meals;
+  if (!anyFail){ if (healTimer){ clearTimeout(healTimer); healTimer = null; } return; }
+  if (healTimer) return;                       // one pending heal at a time
+  healTimer = setTimeout(() => {
+    healTimer = null;
+    if (loadFailed.ingredients) loadIngredients();
+    if (loadFailed.targets)     loadTargets();
+    if (loadFailed.foodLog)     loadFoodLog();
+    if (loadFailed.meals)       loadMeals();
+  }, 3500);
+}
+// Also re-check whenever the tab/app is brought back to the foreground.
+document.addEventListener("visibilitychange", () => { if (!document.hidden) scheduleHeal(); });
 
 // ── INIT ──────────────────────────────────────────────────────────────────────
 document.addEventListener("DOMContentLoaded", () => {
   const today = new Date();
   currentDate = formatDate(today);
   document.getElementById("selected-date").value = toInputDate(today);
+  // Stagger the four loads so they don't stampede Apps Script on open.
   loadIngredients();
-  loadTargets();
-  loadFoodLog();
-  loadMeals();
+  setTimeout(loadTargets, 150);
+  setTimeout(loadFoodLog, 300);
+  setTimeout(loadMeals, 450);
 });
 
 // ── HELPERS ───────────────────────────────────────────────────────────────────
@@ -466,12 +504,13 @@ function goToToday() {
 // ── TARGETS ───────────────────────────────────────────────────────────────────
 async function loadTargets() {
   try {
-    const res = await fetch(`${SCRIPT_URL}?action=getTargets`);
-    const json = await res.json();
+    const json = await fetchJSON(`${SCRIPT_URL}?action=getTargets`, "targets");
     allTargets = (json.targets || []).map(t => ({ ...t, date: normaliseDate(t.date) }));
-  } catch(e) { allTargets = []; }
+    loadFailed.targets = false;
+  } catch(e) { loadFailed.targets = true; }  // keep last-good data on failure
   applyTargetsForDate(currentDate);
   renderHistory();
+  scheduleHeal();
 }
 function applyTargetsForDate(date) {
   let target = allTargets.find(t => t.date === date);
@@ -515,11 +554,12 @@ function selectMeal(el, meal) {
 // ── INGREDIENTS LOAD ──────────────────────────────────────────────────────────
 async function loadIngredients() {
   try {
-    const res = await fetch(`${SCRIPT_URL}?action=getIngredients`);
-    const json = await res.json();
+    const json = await fetchJSON(`${SCRIPT_URL}?action=getIngredients`, "ingredients");
     ingredients = json.ingredients || [];
-  } catch(e) { ingredients = []; }
+    loadFailed.ingredients = false;
+  } catch(e) { loadFailed.ingredients = true; }  // keep last-good data on failure
   seedMealBuilder();
+  scheduleHeal();
 }
 
 // ── LIVE SEARCH ───────────────────────────────────────────────────────────────
@@ -640,11 +680,12 @@ async function addFood() {
 // ── LOAD FOOD LOG ─────────────────────────────────────────────────────────────
 async function loadFoodLog() {
   try {
-    const res = await fetch(`${SCRIPT_URL}?action=getFoodLog`);
-    const json = await res.json();
+    const json = await fetchJSON(`${SCRIPT_URL}?action=getFoodLog`, "rows");
     allFoodLog = (json.rows || []).map(r => ({ ...r, date: normaliseDate(r.date) }));
-  } catch(e) { allFoodLog = []; }
+    loadFailed.foodLog = false;
+  } catch(e) { loadFailed.foodLog = true; }  // keep last-good data on failure
   renderHistory(); renderDayLog(); renderMacroSummary();
+  scheduleHeal();
 }
 
 // ── RENDER DAY LOG ────────────────────────────────────────────────────────────
@@ -768,8 +809,9 @@ function findIng(name){ const n = String(name).toLowerCase().trim(); return ingr
 function mealKcal(m){ let c = 0; m.ingredients.forEach(x => { const ing = findIng(x.ingredient); if (ing) c += macrosFor(ing, +x.amount||0).calories; }); return Math.round(c); }
 
 async function loadMeals(){
-  try { const res = await fetch(`${SCRIPT_URL}?action=getMeals`); const json = await res.json(); meals = json.meals || []; }
-  catch(e) { meals = []; }
+  try { const json = await fetchJSON(`${SCRIPT_URL}?action=getMeals`, "meals"); meals = json.meals || []; loadFailed.meals = false; }
+  catch(e) { loadFailed.meals = true; }  // keep last-good data on failure
+  scheduleHeal();
 }
 
 // mode toggle
