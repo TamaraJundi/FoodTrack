@@ -294,13 +294,12 @@
   </div>
 
   <div class="add-section">
-    <div class="add-header"><span class="dot"></span><h3>Log Food</h3><span class="ver-badge">build v7</span></div>
+    <div class="add-header"><span class="dot"></span><h3>Log Food</h3><span class="ver-badge">build v8</span></div>
     <div class="add-body">
       <div class="meal-chips">
         <button class="meal-chip active" onclick="selectMeal(this,'Breakfast')">Breakfast</button>
         <button class="meal-chip" onclick="selectMeal(this,'Lunch')">Lunch</button>
         <button class="meal-chip" onclick="selectMeal(this,'Dinner')">Dinner</button>
-        <button class="meal-chip" onclick="selectMeal(this,'Pre-Workout')">Pre-Workout</button>
         <button class="meal-chip" onclick="selectMeal(this,'Snack')">Snack</button>
       </div>
       <div class="mode-toggle">
@@ -412,7 +411,7 @@
     </div>
   </div>
 
-  <div style="text-align:center;color:var(--faint);font-size:10px;letter-spacing:.1em;text-transform:uppercase;padding:20px 0 6px;">Accurate-macros build · v7</div>
+  <div style="text-align:center;color:var(--faint);font-size:10px;letter-spacing:.1em;text-transform:uppercase;padding:20px 0 6px;">Accurate-macros build · v8</div>
 
 </div>
 
@@ -733,7 +732,7 @@ function renderDayLog() {
   const body = document.getElementById("food-log-body");
   document.getElementById("log-count").textContent = `${dayRows.length} item${dayRows.length !== 1 ? "s" : ""}`;
   if (!dayRows.length) { body.innerHTML = `<div class="log-empty">No foods logged for this day yet.</div>`; return; }
-  const meals = ["Breakfast","Lunch","Pre-Workout","Dinner","Snack"];
+  const meals = ["Breakfast","Lunch","Dinner","Snack"];
   let html = "";
   meals.forEach(meal => {
     const items = dayRows.filter(r => r.meal === meal);
