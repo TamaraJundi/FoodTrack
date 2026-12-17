@@ -70,6 +70,9 @@
   .history-chip.active.goal-met .chip-date,.history-chip.active.goal-met .chip-cals,.history-chip.active.goal-met .chip-pro,.history-chip.active.goal-met .chip-surplus{color:#04160f;}
   .history-chip.active.goal-missed{background:var(--fat);border-color:var(--fat);}
   .history-chip.active.goal-missed .chip-date,.history-chip.active.goal-missed .chip-cals,.history-chip.active.goal-missed .chip-pro,.history-chip.active.goal-missed .chip-surplus{color:#fff;}
+  .history-chip{position:relative;}
+  .history-chip.pro-hit{box-shadow:inset 0 0 0 1.5px var(--pro);}
+  .pro-badge{position:absolute;top:5px;right:6px;font-size:8px;font-weight:700;line-height:1;padding:2px 4px;border-radius:5px;background:var(--pro);color:#140826;letter-spacing:0.02em;}
   .hint{font-size:12px;color:var(--muted);font-style:italic;padding:8px 0;}
 
   /* DATE BAR */
@@ -86,6 +89,11 @@
   .target-field label{font-size:9px;font-weight:600;letter-spacing:0.08em;text-transform:uppercase;color:var(--faint);}
   .target-input{font-family:var(--head);font-size:16px;font-weight:600;padding:8px 10px;border:1.5px solid var(--border);border-radius:9px;background:var(--surface-2);color:var(--text);width:100%;transition:border-color .15s;font-variant-numeric:tabular-nums;}
   .target-input:focus{outline:none;border-color:var(--acc);}
+  .mode-field{flex:0 0 auto;}
+  .mode-stack{display:flex;flex-direction:column;gap:4px;}
+  .mode-opt{font-family:var(--font);font-size:11px;font-weight:600;letter-spacing:0.03em;padding:5px 14px;border:1.5px solid var(--border);border-radius:8px;background:var(--surface-2);color:var(--muted);cursor:pointer;transition:.15s;}
+  .mode-opt:hover{border-color:var(--acc);}
+  .mode-opt.active{background:var(--acc);border-color:var(--acc);color:#04121e;}
   .save-targets-btn{font-family:var(--font);font-size:11px;font-weight:600;letter-spacing:0.04em;padding:10px 16px;border:none;border-radius:9px;background:var(--acc);color:#04121e;cursor:pointer;transition:.15s;white-space:nowrap;align-self:flex-end;}
   .save-targets-btn:hover{filter:brightness(1.08);}
   .save-targets-btn.saved{background:var(--ok);}
@@ -263,9 +271,16 @@
       <label>Maintenance</label>
       <input type="number" class="target-input" id="target-maintenance" placeholder="2100" oninput="onTargetChange()">
     </div>
+    <div class="target-field mode-field">
+      <label>Target</label>
+      <div class="mode-stack">
+        <button type="button" class="mode-opt" id="mode-surplus" onclick="setTargetMode('surplus')">Surplus</button>
+        <button type="button" class="mode-opt" id="mode-deficit" onclick="setTargetMode('deficit')">Deficit</button>
+      </div>
+    </div>
     <div class="target-field">
-      <label>Goal</label>
-      <input type="number" class="target-input" id="target-goal" placeholder="2500" oninput="onTargetChange()">
+      <label>Protein goal</label>
+      <input type="number" class="target-input" id="target-protein" placeholder="150" oninput="onTargetChange()">
     </div>
     <button class="save-targets-btn" id="save-targets-btn" onclick="saveTargets()">Save</button>
   </div>
@@ -279,7 +294,7 @@
   </div>
 
   <div class="add-section">
-    <div class="add-header"><span class="dot"></span><h3>Log Food</h3><span class="ver-badge">build v4</span></div>
+    <div class="add-header"><span class="dot"></span><h3>Log Food</h3><span class="ver-badge">build v7</span></div>
     <div class="add-body">
       <div class="meal-chips">
         <button class="meal-chip active" onclick="selectMeal(this,'Breakfast')">Breakfast</button>
@@ -291,6 +306,7 @@
       <div class="mode-toggle">
         <button class="mode-btn active" data-mode="food" onclick="setMode('food')">Single food</button>
         <button class="mode-btn" data-mode="meal" onclick="setMode('meal')">Meal</button>
+        <button class="mode-btn" data-mode="history" onclick="setMode('history')">History</button>
       </div>
       <div id="food-mode">
       <div class="search-row">
@@ -340,6 +356,15 @@
         <button class="add-btn" id="log-meal-btn" onclick="logMeal()" style="display:none;">Log Meal</button>
         <div class="status-msg" id="meal-status"></div>
       </div>
+      <div id="history-mode" hidden>
+        <div class="search-row">
+          <input type="text" class="search-input" id="hist-search" placeholder="Search foods from the last month…" oninput="histSearch(this.value)">
+        </div>
+        <div class="search-results" id="hist-results"></div>
+        <div class="food-entry" id="hist-detail"></div>
+        <button class="add-btn" id="hist-add-btn" onclick="histAdd()" style="display:none;">Add to Log</button>
+        <div class="status-msg" id="hist-status"></div>
+      </div>
     </div>
   </div>
 
@@ -387,7 +412,7 @@
     </div>
   </div>
 
-  <div style="text-align:center;color:var(--faint);font-size:10px;letter-spacing:.1em;text-transform:uppercase;padding:20px 0 6px;">Accurate-macros build · v4</div>
+  <div style="text-align:center;color:var(--faint);font-size:10px;letter-spacing:.1em;text-transform:uppercase;padding:20px 0 6px;">Accurate-macros build · v7</div>
 
 </div>
 
@@ -401,7 +426,7 @@ let allFoodLog = [];
 let ingredients = [];
 let currentDate = "";
 let allTargets = [];
-let currentTargets = { maintenance: null, goal: null };
+let currentTargets = { maintenance: null, mode: "", protein: null };
 let meals = [];
 let mealToLog = null;
 let loadFailed = { ingredients:false, targets:false, foodLog:false, meals:false };
@@ -519,25 +544,39 @@ function applyTargetsForDate(date) {
     const prev = allTargets.filter(t => dateToMs(t.date) < dMs).sort((a,b) => dateToMs(b.date) - dateToMs(a.date));
     target = prev[0] || null;
   }
-  currentTargets = target ? { maintenance: +target.maintenance, goal: +target.goal } : { maintenance: null, goal: null };
+  currentTargets = target
+    ? { maintenance: +target.maintenance || null, mode: target.mode || "", protein: +target.protein || null }
+    : { maintenance: null, mode: "", protein: null };
   document.getElementById("target-maintenance").value = currentTargets.maintenance || "";
-  document.getElementById("target-goal").value = currentTargets.goal || "";
+  document.getElementById("target-protein").value = currentTargets.protein || "";
+  updateModeButtons();
   renderHistory();
+}
+function updateModeButtons() {
+  document.getElementById("mode-surplus").classList.toggle("active", currentTargets.mode === "surplus");
+  document.getElementById("mode-deficit").classList.toggle("active", currentTargets.mode === "deficit");
+}
+function setTargetMode(m) {
+  currentTargets.mode = (currentTargets.mode === m) ? "" : m;  // tap again to clear
+  updateModeButtons();
 }
 function onTargetChange() {
   currentTargets.maintenance = +document.getElementById("target-maintenance").value || null;
-  currentTargets.goal = +document.getElementById("target-goal").value || null;
+  currentTargets.protein = +document.getElementById("target-protein").value || null;
 }
 async function saveTargets() {
   const maintenance = +document.getElementById("target-maintenance").value || 0;
-  const goal = +document.getElementById("target-goal").value || 0;
+  const protein = +document.getElementById("target-protein").value || 0;
+  const mode = currentTargets.mode || "";
   const btn = document.getElementById("save-targets-btn");
   btn.textContent = "Saving…";
-  await fetch(SCRIPT_URL, { method: "POST", mode: "no-cors", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ action: "saveTargets", date: currentDate, maintenance, goal }) });
+  await fetch(SCRIPT_URL, { method: "POST", mode: "no-cors", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ action: "saveTargets", date: currentDate, maintenance, mode, protein }) });
   const idx = allTargets.findIndex(t => t.date === currentDate);
-  if (idx >= 0) allTargets[idx] = { date: currentDate, maintenance, goal };
-  else allTargets.push({ date: currentDate, maintenance, goal });
-  currentTargets = { maintenance, goal };
+  const row = { date: currentDate, maintenance, mode, protein };
+  if (idx >= 0) allTargets[idx] = row;
+  else allTargets.push(row);
+  currentTargets = { maintenance: maintenance || null, mode, protein: protein || null };
+  updateModeButtons();
   btn.textContent = "Saved ✓";
   btn.classList.add("saved");
   setTimeout(() => { btn.textContent = "Save"; btn.classList.remove("saved"); }, 2000);
@@ -727,25 +766,33 @@ function renderHistory() {
     const totalCal = Math.round(dateMap[d].cal);
     const totalPro = dateMap[d].pro.toFixed(0);
     const dMs = dateToMs(d);
-    let goalForDay = null;
-    const exact = allTargets.find(t => t.date === d);
-    if (exact) { goalForDay = +exact.goal; }
-    else { const prev = allTargets.filter(t => dateToMs(t.date) < dMs).sort((a,b) => dateToMs(b.date)-dateToMs(a.date)); if (prev[0]) goalForDay = +prev[0].goal; }
-    let colorClass = "", surplusHtml = "";
-    if (goalForDay) {
-      const diff = totalCal - goalForDay;
-      const maintenance = (() => {
-        const exact2 = allTargets.find(t => t.date === d);
-        if (exact2) return +exact2.maintenance;
-        const prev2 = allTargets.filter(t => dateToMs(t.date) < dMs).sort((a,b) => dateToMs(b.date)-dateToMs(a.date));
-        return prev2[0] ? +prev2[0].maintenance : goalForDay;
-      })();
-      const isCut = goalForDay <= maintenance;
-      const goalMet = isCut ? diff <= 0 : diff >= 0;
-      colorClass = goalMet ? "goal-met" : "goal-missed";
-      surplusHtml = `<span class="chip-surplus">${diff>=0?"+":""}${diff} kcal</span>`;
+    let colorClass = "", surplusHtml = "", proBadge = "", proHit = "";
+    // effective target value for this day: exact row, else most recent prior row that has it
+    const field = (key) => {
+      const exact = allTargets.find(t => t.date === d);
+      if (exact && (key === "mode" ? exact[key] : +exact[key])) return exact[key];
+      const prev = allTargets.filter(t => dateToMs(t.date) < dMs && (key === "mode" ? t[key] : +t[key])).sort((a,b) => dateToMs(b.date)-dateToMs(a.date));
+      return prev[0] ? prev[0][key] : null;
+    };
+    const maintForDay = (() => { const v = field("maintenance"); return v != null ? +v : null; })();
+    const modeForDay = field("mode") || "";
+    const proGoalForDay = (() => { const v = field("protein"); return v != null ? +v : null; })();
+    // colour = whether the calorie direction (surplus/deficit vs maintenance) was met
+    if (maintForDay != null && modeForDay) {
+      const met = modeForDay === "surplus" ? totalCal >= maintForDay : totalCal <= maintForDay;
+      colorClass = met ? "goal-met" : "goal-missed";
     }
-    return `<div class="history-chip ${isActive?"active":""} ${colorClass}" onclick="selectHistoryDate('${d}')"><span class="chip-date">${shortDate(d)}</span><span class="chip-cals">${totalCal} kcal</span><span class="chip-pro">${totalPro}g pro</span>${surplusHtml}</div>`;
+    // number shown = surplus/deficit vs MAINTENANCE
+    if (maintForDay != null) {
+      const surplus = totalCal - maintForDay;
+      surplusHtml = `<span class="chip-surplus">${surplus>=0?"+":""}${surplus} kcal</span>`;
+    }
+    // protein goal = bonus marker on top (does not change the colour)
+    if (proGoalForDay != null && dateMap[d].pro >= proGoalForDay) {
+      proHit = " pro-hit";
+      proBadge = `<span class="pro-badge">✓P</span>`;
+    }
+    return `<div class="history-chip ${isActive?"active":""} ${colorClass}${proHit}" onclick="selectHistoryDate('${d}')">${proBadge}<span class="chip-date">${shortDate(d)}</span><span class="chip-cals">${totalCal} kcal</span><span class="chip-pro">${totalPro}g pro</span>${surplusHtml}</div>`;
   }).join("");
 }
 
@@ -819,6 +866,94 @@ function setMode(mode){
   document.querySelectorAll(".mode-btn").forEach(b => b.classList.toggle("active", b.dataset.mode === mode));
   document.getElementById("food-mode").hidden = mode !== "food";
   document.getElementById("meal-mode").hidden = mode !== "meal";
+  document.getElementById("history-mode").hidden = mode !== "history";
+  if (mode === "history") histSearch(document.getElementById("hist-search").value || "");
+}
+
+// ── LOG FROM HISTORY (re-log a food eaten in the last month) ───────────────────
+let histItem = null;
+function recentFoods(){
+  const cutoff = Date.now() - 31*86400000;
+  const seen = {}, out = [];
+  allFoodLog.slice()
+    .filter(r => dateToMs(r.date) >= cutoff)
+    .sort((a,b) => dateToMs(b.date) - dateToMs(a.date))   // newest first
+    .forEach(r => { const k = String(r.food||"").toLowerCase().trim(); if (!k || seen[k]) return; seen[k]=1; out.push(r); });
+  return out;
+}
+function histSearch(query){
+  const container = document.getElementById("hist-results");
+  const q = String(query||"").toLowerCase().trim();
+  let list = recentFoods();
+  if (q) list = list.filter(r => String(r.food||"").toLowerCase().includes(q));
+  list = list.slice(0, 20);
+  container.style.display = "block";
+  if (!list.length){ container.innerHTML = `<div class="search-result-item"><div><div class="result-name">No foods in the last month${q?` match "${query}"`:""}</div></div></div>`; return; }
+  container.innerHTML = list.map(r => `<div class="search-result-item" onclick='histSelect(${JSON.stringify(r).replace(/'/g,"&#39;")})'><div><div class="result-name">${r.food}</div><div class="result-brand">${r.amount}${r.unit||""} · last on ${shortDate(r.date)}</div></div><div class="result-macros">${Math.round(r.calories)} kcal<br>${r.protein}g pro</div></div>`).join("");
+}
+function histSelect(r){
+  histItem = r;
+  document.getElementById("hist-results").style.display = "none";
+  document.getElementById("hist-search").value = "";
+  renderHistDetail();
+  document.getElementById("hist-add-btn").style.display = "block";
+}
+function histScale(amount){
+  const base = +histItem.amount||0; const ratio = base>0 ? (amount/base) : 1;
+  return {
+    calories: Math.round((+histItem.calories||0)*ratio),
+    protein:  +((+histItem.protein||0)*ratio).toFixed(1),
+    carbs:    +((+histItem.carbs||0)*ratio).toFixed(1),
+    fat:      +((+histItem.fat||0)*ratio).toFixed(1),
+    fiber:    +((+histItem.fiber||0)*ratio).toFixed(1)
+  };
+}
+function renderHistDetail(){
+  const d = document.getElementById("hist-detail");
+  if (!histItem){ d.classList.remove("visible"); d.innerHTML=""; return; }
+  d.innerHTML = `<div class="selected-food-name"><span>${histItem.food}</span><button class="clear-food" onclick="clearHist()">✕ clear</button></div>`+
+    `<div class="entry-row"><div class="entry-field"><label>Amount</label><input type="number" class="entry-input" id="hist-amount" value="${histItem.amount}" min="0" step="0.1" oninput="renderHistPreview()"></div>`+
+    `<div class="entry-field"><label>Unit</label><input class="entry-input" id="hist-unit" readonly value="${histItem.unit||""}"></div></div>`+
+    `<div class="macro-preview">`+
+    `<div class="preview-item"><span class="preview-val" id="hprev-cal" style="color:var(--cal)">—</span><span class="preview-lbl">kcal</span></div>`+
+    `<div class="preview-item"><span class="preview-val" id="hprev-pro" style="color:var(--pro)">—</span><span class="preview-lbl">protein</span></div>`+
+    `<div class="preview-item"><span class="preview-val" id="hprev-carb" style="color:var(--carb)">—</span><span class="preview-lbl">carbs</span></div>`+
+    `<div class="preview-item"><span class="preview-val" id="hprev-fat" style="color:var(--fat)">—</span><span class="preview-lbl">fat</span></div>`+
+    `<div class="preview-item"><span class="preview-val" id="hprev-fib" style="color:var(--fib)">—</span><span class="preview-lbl">fiber</span></div>`+
+    `</div>`;
+  d.classList.add("visible");
+  renderHistPreview();
+}
+function renderHistPreview(){
+  if (!histItem) return;
+  const amt = parseFloat(document.getElementById("hist-amount").value)||0;
+  const m = histScale(amt);
+  document.getElementById("hprev-cal").textContent = m.calories;
+  document.getElementById("hprev-pro").textContent = m.protein;
+  document.getElementById("hprev-carb").textContent = m.carbs;
+  document.getElementById("hprev-fat").textContent = m.fat;
+  document.getElementById("hprev-fib").textContent = m.fiber;
+}
+function clearHist(){ histItem=null; renderHistDetail(); document.getElementById("hist-add-btn").style.display="none"; }
+async function histAdd(){
+  const status = document.getElementById("hist-status");
+  const btn = document.getElementById("hist-add-btn");
+  if (!histItem){ status.textContent="Pick a food first."; status.className="status-msg error"; return; }
+  const amt = parseFloat(document.getElementById("hist-amount").value);
+  if (!amt || amt<=0){ status.textContent="Enter an amount."; status.className="status-msg error"; return; }
+  const m = histScale(amt);
+  const row = { date: currentDate, meal: selectedMeal, food: histItem.food, amount: amt, unit: histItem.unit||"", calories: m.calories, protein: m.protein, carbs: m.carbs, fat: m.fat, fiber: m.fiber };
+  btn.disabled=true; btn.textContent="Adding…"; status.textContent="";
+  const nm = histItem.food;
+  try {
+    await fetch(SCRIPT_URL, { method:"POST", mode:"no-cors", headers:{"Content-Type":"application/json"}, body: JSON.stringify({ action:"addFood", row }) });
+    allFoodLog.push(row);
+    renderDayLog(); renderMacroSummary(); renderHistory();
+    clearHist();
+    status.textContent = `${nm} added to ${selectedMeal}!`; status.className="status-msg success";
+    setTimeout(()=>{ status.textContent=""; }, 2500);
+  } catch(e){ status.textContent="Error. Try again."; status.className="status-msg error"; }
+  btn.disabled=false; btn.textContent="Add to Log";
 }
 
 // ── LOG A MEAL ────────────────────────────────────────────────────────────────
